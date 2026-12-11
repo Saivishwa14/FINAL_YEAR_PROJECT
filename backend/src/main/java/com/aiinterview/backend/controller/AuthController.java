@@ -7,10 +7,12 @@ import com.aiinterview.backend.entity.User;
 import com.aiinterview.backend.service.UserService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @RestController
@@ -22,36 +24,33 @@ public class AuthController {
 
     @PostMapping("/register")
     public ResponseEntity<?> registerUser(@Valid @RequestBody RegisterRequest registerRequest) {
-        try {
-            User user = userService.registerUser(registerRequest);
-            Map<String, String> response = new HashMap<>();
-            response.put("message", "User registered successfully");
-            response.put("username", user.getUsername());
-            return ResponseEntity.ok(response);
-        } catch (IllegalArgumentException e) {
-            Map<String, String> errorResponse = new HashMap<>();
-            errorResponse.put("error", e.getMessage());
-            return ResponseEntity.badRequest().body(errorResponse);
-        }
+        User user = userService.registerUser(registerRequest);
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("message", "User registered successfully");
+        response.put("id", user.getId());
+        response.put("username", user.getUsername());
+        response.put("email", user.getEmail());
+        response.put("role", user.getRole());
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     @PostMapping("/login")
     public ResponseEntity<?> authenticateUser(@Valid @RequestBody LoginRequest loginRequest) {
         try {
             String token = userService.loginUser(loginRequest);
-            User user = userService.findByUsername(loginRequest.getUsername()).orElseThrow();
+            User user = userService.findByUsernameOrEmail(loginRequest.getUsername()).orElseThrow();
             return ResponseEntity.ok(new AuthResponse(
                     token,
+                    user.getId(),
                     user.getUsername(),
                     user.getEmail(),
                     user.getRole(),
                     user.getTargetCompany(),
                     user.getTargetRole()
             ));
-        } catch (Exception e) {
-            Map<String, String> errorResponse = new HashMap<>();
-            errorResponse.put("error", "Invalid username or password");
-            return ResponseEntity.status(401).body(errorResponse);
+        } catch (AuthenticationException e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("error", "Invalid username/email or password"));
         }
     }
 }

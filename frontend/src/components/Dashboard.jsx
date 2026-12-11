@@ -1,22 +1,22 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Play, Calendar, User, FileText, ChevronRight, Award, Brain, BarChart2, Video } from 'lucide-react';
-import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, Filler } from 'chart.js';
-import { Line } from 'react-chartjs-2';
+import ScorePie from './ScorePie';
+import GapPractice from './GapPractice';
+import CompanyLogo from './CompanyLogo';
+import { Link } from 'react-router-dom';
+import DeliveryTrend from './DeliveryTrend';
+import { API_BASE } from '../api/client';
 
-ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, Title, Tooltip, Legend, Filler);
 
-const API_BASE = 'http://localhost:8080/api';
-
-export default function Dashboard() {
+export default function Dashboard({ user }) {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
-  const savedUser = localStorage.getItem('interview_iq_user');
-  const currentUser = savedUser ? JSON.parse(savedUser) : null;
+  const currentUser = user || null;
   const targetCompany = currentUser?.targetCompany || 'General';
   const targetRole = currentUser?.targetRole || '';
   const [interviewType, setInterviewType] = useState('TECHNICAL');
-  const [subject, setSubject] = useState(currentUser?.targetRole || 'Java Spring Boot');
+  const subject = targetRole;
   const [latestResume, setLatestResume] = useState(null);
   const [creating, setCreating] = useState(false);
   const navigate = useNavigate();
@@ -81,73 +81,23 @@ export default function Dashboard() {
     .filter(i => i.status === 'COMPLETED')
     .reverse();
 
-  const chartData = {
-    labels: completedInterviews.map((item) => new Date(item.createdAt).toLocaleDateString()),
-    datasets: [
-      {
-        label: 'Overall Performance',
-        data: completedInterviews.map((item) => item.overallScore),
-        fill: true,
-        borderColor: '#8b5cf6',
-        backgroundColor: 'rgba(139, 92, 246, 0.1)',
-        tension: 0.4,
-        pointBackgroundColor: '#8b5cf6',
-        pointBorderColor: '#fff',
-        pointHoverRadius: 6
-      },
-      {
-        label: 'Confidence / Eye Contact',
-        data: completedInterviews.map((item) => (item.confidenceScore + item.eyeContactScore) / 2.0),
-        borderColor: '#06b6d4',
-        backgroundColor: 'transparent',
-        tension: 0.4,
-        pointBackgroundColor: '#06b6d4'
-      }
-    ]
-  };
-
-  const chartOptions = {
-    responsive: true,
-    plugins: {
-      legend: {
-        labels: { color: '#94a3b8', font: { family: 'Plus Jakarta Sans', weight: '600' } }
-      }
-    },
-    scales: {
-      x: { grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#94a3b8' } },
-      y: { min: 0, max: 10, grid: { color: 'rgba(255, 255, 255, 0.05)' }, ticks: { color: '#94a3b8' } }
-    }
-  };
-
   // Aggregates
   const totalInterviews = history.length;
   const avgOverall = completedInterviews.length > 0 
-    ? (completedInterviews.reduce((acc, item) => acc + item.overallScore, 0) / completedInterviews.length).toFixed(1)
-    : '0.0';
+    ? `${Math.round(10 * completedInterviews.reduce((acc, item) => acc + item.overallScore, 0) / completedInterviews.length)}/100`
+    : '—';
   const avgComm = completedInterviews.length > 0 
-    ? (completedInterviews.reduce((acc, item) => acc + item.communicationScore, 0) / completedInterviews.length).toFixed(1)
-    : '0.0';
-  const avgConf = completedInterviews.length > 0 
-    ? (completedInterviews.reduce((acc, item) => acc + (item.confidenceScore + item.eyeContactScore) / 2.0, 0) / completedInterviews.length).toFixed(1)
-    : '0.0';
-
-  let atsScore = null;
-  if (latestResume && latestResume.analysisResults) {
-    try {
-      const parsed = JSON.parse(latestResume.analysisResults);
-      if (parsed && typeof parsed.atsScore === 'number') {
-        atsScore = parsed.atsScore;
-      }
-    } catch (e) {
-      console.error("Failed to parse ATS score on dashboard", e);
-    }
-  }
+    ? `${Math.round(10 * completedInterviews.reduce((acc, item) => acc + item.communicationScore, 0) / completedInterviews.length)}/100`
+    : '—';
+  const deliveryPoints = completedInterviews.map(item => item.deliveryJson ? JSON.parse(item.deliveryJson) : null);
+  const alignment = deliveryPoints.map(item => item?.eyeContactPercent).filter(value => value != null);
+  const avgConf = alignment.length ? (alignment.reduce((sum, value) => sum + value, 0) / alignment.length).toFixed(1) + '%' : '—';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '30px' }} className="animate-fade-in">
       {/* Header Banner */}
       <div className="glass-card" style={{
-        background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.15) 0%, rgba(6, 182, 212, 0.15) 100%)',
+        background: 'var(--bg-card)',
         padding: '30px 40px',
         display: 'flex',
         justifyContent: 'space-between',
@@ -158,7 +108,7 @@ export default function Dashboard() {
         <div>
           <h1 style={{ fontSize: '2.5rem', margin: 0, fontWeight: 800 }}>Master Your Placements</h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', margin: '8px 0 0 0' }}>
-            Conduct mock interviews, get instant AI analysis on answers, body language, and confidence.
+            Practice interviews and review rubric scores and measured delivery signals.
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '15px', flexWrap: 'wrap' }}>
@@ -223,7 +173,7 @@ export default function Dashboard() {
             <Award size={24} />
           </div>
           <div>
-            <div style={{ fontSize: '1.75rem', fontWeight: 800 }}>{avgOverall}/10</div>
+            <div style={{ fontSize: '1.75rem', fontWeight: 800 }}>{avgOverall}</div>
             <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: 600 }}>Avg Answer Score</div>
           </div>
         </div>
@@ -233,8 +183,8 @@ export default function Dashboard() {
             <Brain size={24} />
           </div>
           <div>
-            <div style={{ fontSize: '1.75rem', fontWeight: 800 }}>{avgComm}/10</div>
-            <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: 600 }}>Communication Skill</div>
+            <div style={{ fontSize: '1.75rem', fontWeight: 800 }}>{avgComm}</div>
+            <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: 600 }}>Answer Clarity</div>
           </div>
         </div>
 
@@ -243,8 +193,8 @@ export default function Dashboard() {
             <Video size={24} />
           </div>
           <div>
-            <div style={{ fontSize: '1.75rem', fontWeight: 800 }}>{avgConf}/10</div>
-            <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: 600 }}>Visual Confidence</div>
+            <div style={{ fontSize: '1.75rem', fontWeight: 800 }}>{avgConf}</div>
+            <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: 600 }}>Average Camera Alignment</div>
           </div>
         </div>
 
@@ -263,29 +213,26 @@ export default function Dashboard() {
           style={{ display: 'flex', alignItems: 'center', gap: '16px', cursor: 'pointer' }}
           onClick={() => navigate('/resume')}
         >
-          <div style={{ 
-            padding: '12px', 
-            borderRadius: '12px', 
-            background: atsScore !== null 
-              ? (atsScore >= 80 ? 'rgba(16, 185, 129, 0.15)' : atsScore >= 60 ? 'rgba(245, 158, 11, 0.15)' : 'rgba(239, 68, 68, 0.15)') 
-              : 'rgba(255, 255, 255, 0.05)', 
-            color: atsScore !== null 
-              ? (atsScore >= 80 ? 'var(--success)' : atsScore >= 60 ? 'var(--warning)' : 'var(--danger)') 
-              : 'var(--text-muted)' 
-          }}>
+          <div style={{ padding: '12px', borderRadius: '12px', background: 'rgba(255, 255, 255, 0.05)' }}>
             <FileText size={24} />
           </div>
           <div>
             <div style={{ fontSize: '1.75rem', fontWeight: 800 }}>
-              {atsScore !== null ? `${atsScore}%` : 'N/A'}
+              {latestResume ? 'Resume ready' : 'Resume'}
             </div>
             <div style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: 600 }}>
-              {atsScore !== null ? 'ATS Match Score' : 'No Resume Uploaded'}
+              {latestResume ? 'Compare a job description below' : 'No Resume Uploaded'}
             </div>
           </div>
         </div>
       </div>
 
+      <div className="company-preview"><CompanyLogo company={targetCompany} /><strong>{targetCompany}</strong><Link to="/scores">Open score dashboard</Link></div>
+      <GapPractice resume={latestResume?.extractedText} />
+      <section className="glass-card" style={{ marginBottom: 24 }}>
+        <h2>Delivery across sessions</h2>
+        <DeliveryTrend labels={completedInterviews.map(item => new Date(item.createdAt).toLocaleDateString())} points={deliveryPoints} />
+      </section>
       {/* Grid: Action Center & Chart */}
       <div style={{
         display: 'grid',
@@ -314,17 +261,7 @@ export default function Dashboard() {
               </select>
             </div>
 
-            <div className="form-group">
-              <label>Subject / Topic Focus</label>
-              <input 
-                type="text" 
-                className="form-control"
-                placeholder="e.g. Java Spring Boot, React, Python ML"
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                required
-              />
-            </div>
+            <p>Role focus <strong>{targetRole}</strong></p>
 
             {latestResume ? (
               <div style={{
@@ -371,19 +308,10 @@ export default function Dashboard() {
         {/* Panel 2: Analytics Chart */}
         <div className="glass-card" style={{ display: 'flex', flexDirection: 'column' }}>
           <h3 style={{ fontSize: '1.25rem', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <BarChart2 size={18} className="text-secondary" /> Performance Progress
+            <BarChart2 size={18} className="text-secondary" /> Score Distribution
           </h3>
           <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            {completedInterviews.length > 0 ? (
-              <Line data={chartData} options={chartOptions} />
-            ) : (
-              <div style={{ textAlign: 'center', padding: '40px 0', color: 'var(--text-secondary)' }}>
-                <p>No placement mock history available yet.</p>
-                <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-                  Complete your first interview to view visual score progressions.
-                </p>
-              </div>
-            )}
+            <ScorePie interviews={completedInterviews} />
           </div>
         </div>
       </div>
@@ -431,7 +359,7 @@ export default function Dashboard() {
                       )}
                     </td>
                     <td style={{ padding: '14px 16px', fontWeight: 700 }}>
-                      {session.overallScore !== null ? `${session.overallScore}/10` : '-'}
+                      {session.overallScore != null ? `${Math.round(session.overallScore * 10)}/100` : '—'}
                     </td>
                     <td style={{ padding: '14px 16px' }}>
                       {session.status === 'COMPLETED' ? (

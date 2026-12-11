@@ -1,0 +1,125 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<script>
+const runner = `
+  self.onmessage = async ({data}) => {
+    const send = self.postMessage.bind(self);
+    let output = '';
+    const write = (...args) => {
+      if (output.length < 12000) output += args.map(arg => {
+        if (typeof arg === 'string') return arg;
+        try { return JSON.stringify(arg) ?? String(arg); } catch { return String(arg); }
+      }).join(' ') + '\\n';
+    };
+    let program;
+    try {
+      program = new Function('input', 'console', '"use strict"; return (async () => {\\n' + data.code + '\\n})();');
+    } catch (error) {
+      send({error: 'Syntax error: ' + error.message});
+      return;
+    }
+    if (data.compileOnly) {
+      send({compiled: true});
+      return;
+    }
+    try {
+      await program(data.input, Object.freeze({log: write, info: write, error: write, warn: write}));
+      send({output: output.slice(0, 12000)});
+    } catch (error) {
+      send({error: 'Runtime error: ' + error.message, output: output.slice(0, 12000)});
+    }
+  };
+`;
+const pythonRunner = `
+  const jsonModule = [
+    'var $builtinmodule = function() {',
+    '  var mod = {};',
+    '  mod.loads = new Sk.builtin.func(function(text) {',
+    '    try { return Sk.ffi.remapToPy(JSON.parse(Sk.ffi.remapToJs(text))); }',
+    '    catch (error) { throw new Sk.builtin.ValueError(String(error.message)); }',
+    '  });',
+    '  mod.dumps = new Sk.builtin.func(function(value) {',
+    '    return new Sk.builtin.str(JSON.stringify(Sk.ffi.remapToJs(value)));',
+    '  });',
+    '  return mod;',
+    '};'
+  ].join('\\n');
+  self.onmessage = async ({data}) => {
+    let output = '';
+    const lines = data.input.split(/\\r?\\n/);
+    try {
+      Sk.configure({
+        __future__: Sk.python3,
+        execLimit: 2500,
+        output: text => { output = (output + text).slice(0, 12000); },
+        inputfun: () => lines.shift() ?? '',
+        inputfunTakesPrompt: true,
+        read: name => {
+          if (name === 'src/lib/json.js') return jsonModule;
+          const content = Sk.builtinFiles?.files?.[name];
+          if (content == null) throw Error('Module unavailable: ' + name);
+          return content;
+        }
+      });
+      if (data.compileOnly) {
+        Sk.compile(data.code, '<stdin>', 'exec', false);
+        self.postMessage({compiled: true});
+        return;
+      }
+      await Sk.misceval.asyncToPromise(() => Sk.importMainWithBody('<stdin>', false, data.code, true));
+      self.postMessage({output});
+    } catch (error) {
+      self.postMessage({error: String(error), output});
+    }
+  };
+`;
+window.addEventListener('message', ({ source, data }) => {
+  if (window.origin !== 'null' || parent === window || source !== parent) return;
+  if (data?.type === 'runner-ping') {
+    source.postMessage({type: 'runner-ready'}, '*');
+    return;
+  }
+  if (data?.type !== 'run-code' || typeof data.id !== 'string') return;
+  function report(result) {
+    source.postMessage({type: 'code-result', id: data.id, ...result}, '*');
+  }
+  if (typeof data.code !== 'string' || data.code.length > 30000 || typeof data.input !== 'string' || data.input.length > 5000) {
+    report({error: 'Code or input exceeds the runner limit.'});
+    return;
+  }
+  const python = data.language === 'python';
+  if (python && (typeof data.runtime !== 'string' || data.runtime.length > 2000000)) {
+    report({error: 'The Python runtime did not load correctly.'});
+    return;
+  }
+  const workerParts = python ? [
+    "self.setImmediate = (task, ...args) => setTimeout(task, 0, ...args); self.clearImmediate = clearTimeout;\n",
+    data.runtime, '\n', pythonRunner,
+  ] : [runner];
+  const url = URL.createObjectURL(new Blob(workerParts, {type: 'text/javascript'}));
+  let worker;
+  try { worker = new Worker(url); } catch {
+    URL.revokeObjectURL(url);
+    report({error: 'This browser blocked the isolated code worker. Try opening InterviewIQ directly in Chrome or Edge.'});
+    return;
+  }
+  let finished = false;
+  function finish(result) {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timeout);
+    worker.terminate();
+    URL.revokeObjectURL(url);
+    const error = typeof result?.error === 'string' ? result.error.slice(0, 1000) : undefined;
+    const output = typeof result?.output === 'string' ? result.output.slice(0, 12000) : undefined;
+    report({error, output, compiled: result?.compiled === true});
+  }
+  const timeout = setTimeout(() => finish({error: 'Execution timed out.'}), python ? 4000 : 2000);
+  worker.onmessage = ({data: result}) => {
+    if (typeof result?.output === 'string' || typeof result?.error === 'string' || result?.compiled === true) finish(result);
+  };
+  worker.onerror = () => finish({error: 'The isolated code worker could not start or stopped unexpectedly.'});
+  worker.postMessage({code: data.code, input: data.input, compileOnly: data.compileOnly === true});
+});
+</script>

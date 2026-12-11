@@ -1,7 +1,8 @@
+import GapPractice from './GapPractice';
 import React, { useState, useEffect } from 'react';
 import { Upload, FileText, CheckCircle2, AlertCircle, Sparkles } from 'lucide-react';
 
-const API_BASE = 'http://localhost:8080/api';
+import { apiFetch } from '../api/client';
 
 export default function ResumeUpload() {
   const [file, setFile] = useState(null);
@@ -11,24 +12,11 @@ export default function ResumeUpload() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
 
-  const getHeaders = () => {
-    const token = localStorage.getItem('interview_iq_token');
-    return {
-      'Authorization': `Bearer ${token}`
-    };
-  };
-
   const fetchLatestResume = async () => {
     try {
-      const response = await fetch(`${API_BASE}/resumes/latest`, {
-        headers: getHeaders()
-      });
-      if (response.ok && response.status !== 204) {
-        const data = await response.json();
-        setLatestResume(data);
-      }
+      setLatestResume(await apiFetch('/resumes/latest'));
     } catch (err) {
-      console.error("Error fetching latest resume", err);
+      setError(err.message);
     } finally {
       setLoading(false);
     }
@@ -60,20 +48,7 @@ export default function ResumeUpload() {
     formData.append('file', file);
 
     try {
-      const token = localStorage.getItem('interview_iq_token');
-      const response = await fetch(`${API_BASE}/resumes/upload`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        },
-        body: formData
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to upload resume');
-      }
+      await apiFetch('/resumes/upload', { method: 'POST', body: formData });
 
       setSuccess(true);
       setFile(null);
@@ -94,25 +69,12 @@ export default function ResumeUpload() {
     }
   }
 
-  const getAtsDetails = (score) => {
-    if (score >= 80) return { color: 'var(--success)', text: 'Excellent Match', bg: 'rgba(16, 185, 129, 0.1)' };
-    if (score >= 60) return { color: 'var(--warning)', text: 'Good Potential', bg: 'rgba(245, 158, 11, 0.1)' };
-    return { color: 'var(--danger)', text: 'Needs Optimization', bg: 'rgba(239, 68, 68, 0.1)' };
-  };
-
-  const scoreVal = parsedAnalysis.atsScore || 0;
-  const atsDetails = getAtsDetails(scoreVal);
-  const radius = 38;
-  const strokeWidth = 8;
-  const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = circumference - (scoreVal / 100) * circumference;
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '30px' }} className="animate-fade-in">
       <div style={{ textAlign: 'center' }}>
         <h1 style={{ fontSize: '2.25rem', marginBottom: '8px' }}>Resume Tailoring Engine</h1>
         <p style={{ color: 'var(--text-secondary)', maxWidth: '600px', margin: '0 auto' }}>
-          Upload your resume in PDF or TXT format. Our AI will analyze your projects, experience, and tech stack to generate hyper-personalized interview questions.
+          Upload a searchable PDF, Word DOCX, or UTF-8 text resume to check it against your selected role.
         </p>
       </div>
 
@@ -177,12 +139,12 @@ export default function ResumeUpload() {
                 <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>Click to upload file</span>
                 <span style={{ color: 'var(--text-secondary)' }}> or drag and drop</span>
               </div>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>PDF, TXT up to 10MB</span>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>PDF, DOCX, TXT up to 10 MB</span>
               <input 
                 id="resume-file"
                 type="file"
                 style={{ display: 'none' }}
-                accept=".pdf,.txt"
+                accept=".pdf,.docx,.txt"
                 onChange={handleFileChange}
               />
             </div>
@@ -258,58 +220,7 @@ export default function ResumeUpload() {
                 </div>
               </div>
 
-              {/* ATS Score Circular Gauge */}
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '20px',
-                background: 'rgba(255, 255, 255, 0.03)',
-                padding: '16px',
-                borderRadius: '12px',
-                border: '1px solid var(--border-glass)',
-                flexWrap: 'wrap'
-              }}>
-                <div style={{ position: 'relative', width: '90px', height: '90px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                  <svg width="90" height="90" style={{ transform: 'rotate(-90deg)' }}>
-                    <circle
-                      cx="45"
-                      cy="45"
-                      r={radius}
-                      fill="transparent"
-                      stroke="rgba(255, 255, 255, 0.05)"
-                      strokeWidth={strokeWidth}
-                    />
-                    <circle
-                      cx="45"
-                      cy="45"
-                      r={radius}
-                      fill="transparent"
-                      stroke={atsDetails.color}
-                      strokeWidth={strokeWidth}
-                      strokeDasharray={circumference}
-                      strokeDashoffset={strokeDashoffset}
-                      strokeLinecap="round"
-                      style={{ transition: 'stroke-dashoffset 1s ease' }}
-                    />
-                  </svg>
-                  <div style={{ position: 'absolute', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                    <span style={{ fontSize: '1.25rem', fontWeight: 800 }}>{scoreVal}%</span>
-                    <span style={{ fontSize: '0.6rem', color: 'var(--text-muted)', fontWeight: 600 }}>ATS</span>
-                  </div>
-                </div>
-                
-                <div style={{ flex: 1, minWidth: '150px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <span className="badge" style={{ backgroundColor: atsDetails.bg, color: atsDetails.color, border: `1px solid ${atsDetails.color}44`, textTransform: 'none' }}>
-                      {atsDetails.text}
-                    </span>
-                  </div>
-                  <div style={{ marginTop: '8px', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                    Suggested: <strong style={{ color: 'var(--text-primary)' }}>{parsedAnalysis.suggestedRole || 'N/A'}</strong> ({parsedAnalysis.experience || 'Entry Level'})
-                  </div>
-                </div>
-              </div>
-
+              <GapPractice resume={latestResume.extractedText} />
               {/* Skills Extracted */}
               <div>
                 <h4 style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '8px', letterSpacing: '0.05rem' }}>
@@ -332,7 +243,7 @@ export default function ResumeUpload() {
               {parsedAnalysis.feedback && parsedAnalysis.feedback.length > 0 && (
                 <div>
                   <h4 style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '10px', letterSpacing: '0.05rem' }}>
-                    ATS Optimization Checklist
+                    Resume suggestions
                   </h4>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', background: 'rgba(0,0,0,0.15)', padding: '14px', borderRadius: '10px', border: '1px solid var(--border-glass)' }}>
                     {parsedAnalysis.feedback.map((item, idx) => (
@@ -344,8 +255,8 @@ export default function ResumeUpload() {
                         color: 'var(--text-secondary)',
                         lineHeight: '1.4'
                       }}>
-                        <div style={{ color: atsDetails.color, marginTop: '2px', flexShrink: 0, fontWeight: 'bold' }}>
-                          ✓
+                        <div style={{ color: 'var(--secondary)', marginTop: '2px', flexShrink: 0, fontWeight: 'bold' }}>
+                          âœ“
                         </div>
                         <div>{item}</div>
                       </div>

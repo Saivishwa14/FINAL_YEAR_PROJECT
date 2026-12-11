@@ -1,6 +1,5 @@
 package com.aiinterview.backend.security;
 
-import com.aiinterview.backend.entity.User;
 import com.aiinterview.backend.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -15,9 +14,10 @@ public class UserDetailsServiceImpl implements UserDetailsService {
     private UserRepository userRepository;
 
     @Override
-    public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
-        User user = userRepository.findByUsername(username)
-                .orElseThrow(() -> new UsernameNotFoundException("User not found with username: " + username));
-        return user;
+    public UserDetails loadUserByUsername(String identifier) throws UsernameNotFoundException {
+        String trimmed = identifier == null ? "" : identifier.trim();
+        return userRepository.findByUsernameIgnoreCase(trimmed)
+                .or(() -> userRepository.findByEmailIgnoreCase(trimmed))
+                .orElseThrow(() -> new UsernameNotFoundException("User not found: " + trimmed));
     }
 }

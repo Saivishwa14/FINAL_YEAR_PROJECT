@@ -23,6 +23,19 @@ public class ResumeController {
     @Autowired
     private UserService userService;
 
+    @Autowired
+    private com.aiinterview.backend.service.RoleCatalog roleCatalog;
+
+    @GetMapping("/role-match")
+    public com.aiinterview.backend.service.RoleCatalog.Match roleMatch() {
+        User user = getAuthenticatedUser();
+        String resume = resumeService.getLatestResume(user).map(Resume::getExtractedText).orElse(null);
+        if (!ResumeService.hasReadableText(resume)) {
+            throw new IllegalArgumentException("Upload a readable PDF, Word DOCX, or TXT file to check role skills.");
+        }
+        return roleCatalog.match(user.getTargetCompany(), user.getTargetRole(), resume);
+    }
+
     private User getAuthenticatedUser() {
         String username = SecurityContextHolder.getContext().getAuthentication().getName();
         return userService.findByUsername(username)
@@ -48,9 +61,11 @@ public class ResumeController {
             response.put("extractedTextPreview", resume.getExtractedText().substring(0, Math.min(resume.getExtractedText().length(), 200)));
             
             return ResponseEntity.ok(response);
+        } catch (IllegalArgumentException e) {
+            throw e;
         } catch (Exception e) {
             Map<String, String> err = new HashMap<>();
-            err.put("error", "Error uploading file: " + e.getMessage());
+            err.put("error", "Resume could not be saved. The previous resume is still available.");
             return ResponseEntity.internalServerError().body(err);
         }
     }

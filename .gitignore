@@ -1,4 +1,13 @@
-MailPassword.txt 
-data.csv 
-orders.csv 
-dataset/ 
+MailPassword.txt
+data.csv
+orders.csv
+dataset/
+data/
+*.mv.db
+*.trace.db
+.env
+backend/.env
+frontend/.env
+ml_service/.env
+/ml_service/__pycache__/
+/ml_service/models/

@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { UserPlus, AlertCircle, CheckCircle2 } from 'lucide-react';
-
-const API_BASE = 'http://localhost:8080/api';
+import { apiFetch } from '../api/client';
 
 export default function Register() {
   const [username, setUsername] = useState('');
@@ -17,27 +16,34 @@ export default function Register() {
     e.preventDefault();
     setError('');
     setSuccess(false);
+
+    if (username.trim().length < 3) {
+      setError('Username must be at least 3 characters.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+
     setLoading(true);
-
     try {
-      const response = await fetch(`${API_BASE}/auth/register`, {
+      await apiFetch('/auth/register', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, email, password })
+        skipAuthRedirect: true,
+        body: JSON.stringify({
+          username: username.trim(),
+          email: email.trim(),
+          password
+        })
       });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Registration failed');
-      }
 
       setSuccess(true);
       setTimeout(() => {
         navigate('/login');
-      }, 2000);
+      }, 1500);
     } catch (err) {
-      setError(err.message);
+      setError(err.message || 'Registration failed');
     } finally {
       setLoading(false);
     }

@@ -1,290 +1,153 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { Award, RefreshCw, ChevronLeft, ArrowRight, CheckCircle2, MessageSquare, BarChart2, Star } from 'lucide-react';
-import { Chart as ChartJS, RadialLinearScale, PointElement, LineElement, Filler, Tooltip, Legend } from 'chart.js';
-import { Radar } from 'react-chartjs-2';
+import { useEffect, useState } from 'react';
+import { Link, useLocation, useParams } from 'react-router-dom';
+import DeliveryTrend from './DeliveryTrend';
+import StudySurvey from './StudySurvey';
+import SessionRecordingPlayer from './SessionRecordingPlayer';
+import { codingLanguages } from '../api/codingLanguages';
+import { apiFetch } from '../api/client';
 
-ChartJS.register(RadialLinearScale, PointElement, LineElement, Filler, Tooltip, Legend);
+const scoreLabels = ['Answers the question', 'Explains the details', 'Organizes the answer', 'Easy to understand'];
 
-const API_BASE = 'http://localhost:8080/api';
+function readArtifact(value) {
+  try {
+    const result = value ? JSON.parse(value) : null;
+    return result && typeof result === 'object' ? result : null;
+  } catch {
+    return null;
+  }
+}
 
-export default function Feedback() {
-  const { id: interviewId } = useParams();
-  const navigate = useNavigate();
+function scoreLevel(score) {
+  if (score == null) return 'No score yet';
+  if (score >= 8) return 'Strong';
+  if (score >= 6) return 'Developing';
+  return 'Needs practice';
+}
 
+export default function Feedback({ shared = false }) {
+  const { id, token } = useParams();
+  const recordingWarning = useLocation().state?.recordingWarning;
   const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-
-  const getHeaders = () => {
-    const token = localStorage.getItem('interview_iq_token');
-    return {
-      'Content-Type': 'application/json',
-      'Authorization': `Bearer ${token}`
-    };
-  };
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [link, setLink] = useState('');
+  const [sharing, setSharing] = useState(false);
 
   useEffect(() => {
-    const fetchFeedback = async () => {
-      try {
-        const response = await fetch(`${API_BASE}/interviews/${interviewId}/feedback`, {
-          headers: getHeaders()
-        });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || 'Failed to fetch feedback');
+    let active = true;
+    const path = shared ? `/shared/${encodeURIComponent(token)}` : `/interviews/${id}/feedback`;
+    apiFetch(path, { skipAuthRedirect: shared }).then(value => {
+      if (active) setData(value);
+    }).catch(e => { if (active) setError(e.message); });
+    return () => { active = false; };
+  }, [id, shared, token]);
 
-        setData(result);
-      } catch (err) {
-        alert("Error fetching feedback: " + err.message);
-        navigate('/');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchFeedback();
-  }, [interviewId]);
-
-  if (loading) {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '60vh' }}>
-        <RefreshCw size={36} className="text-secondary" style={{ animation: 'spin 1.5s linear infinite', color: 'var(--secondary)', marginBottom: '12px' }} />
-        <span style={{ color: 'var(--text-secondary)' }}>AI compiling interview diagnostics & scoring metrics...</span>
-      </div>
-    );
+  async function share(method) {
+    setSharing(true);
+    setNotice('');
+    try {
+      const response = await apiFetch(`/interviews/${id}/share`, { method });
+      setLink(response ? new URL(`/shared/${response.token}`, location.origin).href : '');
+      setNotice(response
+        ? `Link expires ${new Date(response.expiresAt).toLocaleString()}. Any previous link was replaced.`
+        : 'Share link revoked.');
+    } catch (e) {
+      setNotice(e.message);
+    } finally {
+      setSharing(false);
+    }
   }
 
-  const { interview, questions } = data;
+  if (error) return <p role="alert">{error}</p>;
+  if (!data) return <p role="status">Loading feedback…</p>;
+  const { interview, questions, referenceAnswers = {} } = data;
+  const rubrics = questions.map(q => readArtifact(q.rubricJson))
+    .filter(rubric => Array.isArray(rubric?.criteria) && rubric.criteria.length === scoreLabels.length
+      && rubric.criteria.every(c => Number.isFinite(c?.score)));
+  const averages = scoreLabels.map((_, i) => rubrics.length
+    ? rubrics.reduce((sum, rubric) => sum + rubric.criteria[i].score, 0) / rubrics.length : null);
 
-  // Radar chart config
-  const radarData = {
-    labels: ['Technical accuracy', 'Communication & Flow', 'Eye Contact', 'Confidence', 'Sentence Structure'],
-    datasets: [
-      {
-        label: 'Candidate Score',
-        data: [
-          interview.technicalScore,
-          interview.communicationScore,
-          interview.eyeContactScore,
-          interview.confidenceScore,
-          (interview.overallScore + interview.communicationScore) / 2.0
-        ],
-        backgroundColor: 'rgba(139, 92, 246, 0.2)',
-        borderColor: '#8b5cf6',
-        borderWidth: 2,
-        pointBackgroundColor: '#8b5cf6',
-        pointBorderColor: '#fff'
-      },
-      {
-        label: 'Benchmark Target',
-        data: [8.5, 8.0, 8.5, 8.0, 8.0],
-        backgroundColor: 'rgba(6, 182, 212, 0.05)',
-        borderColor: 'rgba(6, 182, 212, 0.4)',
-        borderWidth: 1,
-        pointBackgroundColor: '#06b6d4',
-        pointBorderColor: '#fff',
-        borderDash: [5, 5]
-      }
-    ]
-  };
-
-  const radarOptions = {
-    responsive: true,
-    scales: {
-      r: {
-        angleLines: { color: 'rgba(255, 255, 255, 0.08)' },
-        grid: { color: 'rgba(255, 255, 255, 0.08)' },
-        pointLabels: { color: '#94a3b8', font: { family: 'Plus Jakarta Sans', weight: '600' } },
-        ticks: { color: '#64748b', backdropColor: 'transparent' },
-        min: 0,
-        max: 10
-      }
-    },
-    plugins: {
-      legend: {
-        labels: { color: '#94a3b8', font: { family: 'Plus Jakarta Sans' } }
-      }
-    }
-  };
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '30px' }} className="animate-fade-in">
-      
-      {/* Header Banner */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <button onClick={() => navigate('/')} className="btn-secondary" style={{ padding: '8px 16px', borderRadius: '20px' }}>
-          <ChevronLeft size={16} /> Back to Dashboard
-        </button>
-        <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-          Interview Ref: #{interview.id}
-        </span>
+  return <div style={{ display: 'grid', gap: 24 }}>
+    <section className="glass-card">
+      {!shared && <Link to="/scores">Back to score dashboard</Link>}
+      <h1>Interview feedback</h1>
+      <p>{interview.type} · {interview.subject} · {interview.language || 'en-IN'}</p>
+      <h2>{scoreLevel(interview.overallScore)}</h2>
+      {interview.overallScore != null && <p>{Math.round(interview.overallScore * 10)} / 100 overall</p>}
+      <p>{interview.feedback}</p>
+      {!shared && interview.status === 'COMPLETED' && <div>
+        <button className="btn-secondary" disabled={sharing} onClick={() => share('POST')}>Create mentor link</button>
+        <button className="btn-secondary" disabled={sharing} onClick={() => share('DELETE')}>Revoke mentor link</button>
+        {link && <label style={{ display: 'block' }}>Share link <input readOnly value={link} onFocus={e => e.target.select()} /></label>}
+        <p role="status">{notice}</p>
+      </div>}
+    </section>
+    {rubrics.length > 0 && <section className="glass-card">
+      <h2>How your answers performed</h2>
+      <div className="score-list">
+        {scoreLabels.map((label, index) => <div key={label}>
+          <div className="score-heading"><strong>{label}</strong><span>{scoreLevel(averages[index])} · {Math.round(averages[index] * 10)}/100</span></div>
+          <progress aria-label={label} value={averages[index]} max={10} />
+        </div>)}
       </div>
+    </section>}
+    <section className="glass-card">
+      <h2>Delivery trend</h2>
+      <DeliveryTrend labels={questions.map(q => `Question ${q.displayOrder}`)}
+        points={questions.map(q => readArtifact(q.speechJson))} />
+    </section>
+    {!shared && recordingWarning && <p role="alert">Some recording clips could not be saved. Your evaluation is available.</p>}
+    {!shared && <SessionRecordingPlayer interviewId={id} />}
+    {questions.map(q => <QuestionFeedback key={q.id} question={q} reference={referenceAnswers[q.id]}
+      type={interview.type.toUpperCase()} completed={interview.status === 'COMPLETED'} />)}
+    {!shared && interview.status === 'COMPLETED' && <StudySurvey id={id} />}
+  </div>;
+}
 
-      {/* Main Score summary row */}
-      <div className="glass-card" style={{
-        background: 'linear-gradient(135deg, rgba(139, 92, 246, 0.1) 0%, rgba(6, 182, 212, 0.1) 100%)',
-        padding: '30px',
-        display: 'grid',
-        gridTemplateColumns: '1fr',
-        gap: '24px',
-        alignItems: 'center'
-      }} className="grid-2">
-        <div style={{ display: 'flex', gap: '20px', alignItems: 'center' }}>
-          <div style={{
-            width: '80px',
-            height: '80px',
-            borderRadius: '20px',
-            background: 'linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%)',
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            fontSize: '2rem',
-            fontWeight: 800,
-            boxShadow: '0 8px 25px rgba(139, 92, 246, 0.3)'
-          }}>{interview.overallScore}</div>
-          <div>
-            <h2 style={{ fontSize: '1.75rem', margin: 0 }}>Overall Score</h2>
-            <div style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginTop: '4px' }}>
-              Mock Session Category: <span style={{ fontWeight: 600, color: '#fff' }}>{interview.type}</span>
-            </div>
-            <div style={{ color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-              Focus: <span style={{ fontWeight: 600, color: '#fff' }}>{interview.subject}</span>
-            </div>
-          </div>
-        </div>
-
-        <div style={{ borderLeft: '1px solid var(--border-glass)', paddingLeft: '24px' }}>
-          <h4 style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: '8px', letterSpacing: '0.05rem' }}>
-            Executive Feedback Summary
-          </h4>
-          <p style={{ fontSize: '0.95rem', lineHeight: '1.5', color: 'var(--text-secondary)', margin: 0 }}>
-            {interview.feedback}
-          </p>
-        </div>
-      </div>
-
-      {/* Grid: Radar Analysis and Diagnostic Scores */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '24px' }} className="grid-2">
-        
-        {/* Dimensions details */}
-        <div className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <h3 style={{ fontSize: '1.25rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Award size={18} className="text-secondary" /> Dimensional Breakdown
-          </h3>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', flex: 1, justifyContent: 'center' }}>
-            {/* Tech score */}
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '6px' }}>
-                <span>Technical & Domain Knowledge Accuracy</span>
-                <span style={{ fontWeight: 600 }}>{interview.technicalScore}/10</span>
-              </div>
-              <div style={{ height: '6px', background: 'rgba(255,255,255,0.05)', borderRadius: '3px', overflow: 'hidden' }}>
-                <div style={{ height: '100%', width: `${interview.technicalScore * 10}%`, background: 'var(--primary)' }} />
-              </div>
-            </div>
-
-            {/* Comm score */}
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '6px' }}>
-                <span>Speech Clarity & Explanatory Flow</span>
-                <span style={{ fontWeight: 600 }}>{interview.communicationScore}/10</span>
-              </div>
-              <div style={{ height: '6px', background: 'rgba(255,255,255,0.05)', borderRadius: '3px', overflow: 'hidden' }}>
-                <div style={{ height: '100%', width: `${interview.communicationScore * 10}%`, background: 'var(--secondary)' }} />
-              </div>
-            </div>
-
-            {/* Eye contact */}
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '6px' }}>
-                <span>Eye Contact Stability</span>
-                <span style={{ fontWeight: 600 }}>{interview.eyeContactScore}/10</span>
-              </div>
-              <div style={{ height: '6px', background: 'rgba(255,255,255,0.05)', borderRadius: '3px', overflow: 'hidden' }}>
-                <div style={{ height: '100%', width: `${interview.eyeContactScore * 10}%`, background: 'var(--accent)' }} />
-              </div>
-            </div>
-
-            {/* Confidence */}
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '6px' }}>
-                <span>Confidence & Head Pose Stability</span>
-                <span style={{ fontWeight: 600 }}>{interview.confidenceScore}/10</span>
-              </div>
-              <div style={{ height: '6px', background: 'rgba(255,255,255,0.05)', borderRadius: '3px', overflow: 'hidden' }}>
-                <div style={{ height: '100%', width: `${interview.confidenceScore * 10}%`, background: 'var(--success)' }} />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Radar Visual Chart */}
-        <div className="glass-card" style={{ display: 'flex', flexDirection: 'column' }}>
-          <h3 style={{ fontSize: '1.25rem', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <BarChart2 size={18} className="text-secondary" /> Analytics Mapping
-          </h3>
-          <div style={{ flex: 1, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-            <Radar data={radarData} options={radarOptions} />
-          </div>
-        </div>
-      </div>
-
-      {/* Question by Question Detailed transcript breakdown */}
-      <div className="glass-card" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-        <h3 style={{ fontSize: '1.25rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <MessageSquare size={18} className="text-secondary" /> Session Transcript & AI Evaluation
-        </h3>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          {questions.map((q, idx) => (
-            <div key={q.id} style={{
-              background: 'rgba(255, 255, 255, 0.02)',
-              border: '1px solid var(--border-glass)',
-              borderRadius: '12px',
-              padding: '20px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '12px'
-            }}>
-              {/* Question Order header */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                <span style={{ fontWeight: 700, color: 'var(--secondary)' }}>
-                  Question {idx + 1}: {q.questionText}
-                </span>
-                <div style={{ display: 'flex', gap: '10px' }}>
-                  <span className="badge badge-success">Content: {q.score}/10</span>
-                  <span className="badge badge-primary">Confidence: {q.confidenceScore}/10</span>
-                </div>
-              </div>
-
-              {/* Candidate transcript */}
-              <div style={{ fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
-                <span style={{ fontWeight: 600, color: 'var(--text-primary)', display: 'block', marginBottom: '4px' }}>
-                  Your Response:
-                </span>
-                <span style={{ fontStyle: q.candidateAnswer ? 'normal' : 'italic' }}>
-                  {q.candidateAnswer || "[Silence / No Response recorded]"}
-                </span>
-              </div>
-
-              {/* AI critique */}
-              <div style={{
-                fontSize: '0.85rem',
-                color: '#93c5fd',
-                background: 'rgba(59, 130, 246, 0.05)',
-                border: '1px solid rgba(59, 130, 246, 0.2)',
-                padding: '12px 16px',
-                borderRadius: '8px',
-                lineHeight: '1.4'
-              }}>
-                <span style={{ fontWeight: 700, display: 'block', marginBottom: '4px' }}>
-                  AI Critique & Improvement Recommendations:
-                </span>
-                {q.evaluationFeedback}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+function QuestionFeedback({ question: q, reference, type, completed }) {
+  const storedRubric = readArtifact(q.rubricJson);
+  const rubric = Array.isArray(storedRubric?.criteria) ? storedRubric : null;
+  const star = readArtifact(q.starJson);
+  const rewrite = readArtifact(q.rewriteJson);
+  const speech = readArtifact(q.speechJson);
+  return <section className="glass-card">
+    <h2>Question {q.displayOrder}</h2>
+    {q.difficulty && <span className="badge badge-primary">{q.difficulty}</span>}
+    {q.score != null && <span className="badge badge-primary"> {scoreLevel(q.score)} · {Math.round(q.score * 10)}/100</span>}
+    {q.fallbackUsed && <span className="badge badge-primary"> Rule-based fallback used</span>}
+    <div className={type === 'CODING' ? 'result-pair coding-review' : 'result-pair'}>
+      <div><h3>Interview question</h3><p>{q.questionText}</p>
+        {type === 'CODING' && q.exampleInput != null && <>
+          <h4>Sample input</h4><pre className="coding-output">{q.exampleInput}</pre>
+          <h4>Expected output</h4><pre className="coding-output">{q.exampleOutput}</pre>
+        </>}</div>
+      <div><h3>Candidate response{codingLanguages[q.codingLanguage] ? ` · ${codingLanguages[q.codingLanguage].label}` : ''}</h3>{type === 'CODING' && q.candidateAnswer
+        ? <pre className="coding-output">{q.candidateAnswer}</pre> : <p>{q.candidateAnswer || 'No answer recorded.'}</p>}</div>
+      {completed && <div>
+        <h3>{type === 'CODING' ? 'Reference solution · JavaScript' : type === 'APTITUDE' ? 'Correct answer and calculation' : ['TECHNICAL', 'GAPS'].includes(type) ? 'Reference answer' : 'Example answer'}</h3>
+        {type === 'CODING' && reference ? <pre className="coding-output">{reference}</pre>
+          : <p>{reference || 'No reference answer is available for this question.'}</p>}
+      </div>}
     </div>
-  );
+    {rewrite && <div><h3>{rewrite.checklist ? 'Improvement checklist' : 'Suggested rewrite'}</h3>
+      <p style={{ whiteSpace: 'pre-wrap' }}>{rewrite.text}</p></div>}
+    {rubric ? <details>
+      <summary>What worked and what to improve</summary>
+      <ul>{rubric.criteria.filter(Boolean).map((c, index) => <li key={c.name}><strong>{scoreLabels[index]} · {scoreLevel(c.score)}</strong> {c.reason}</li>)}</ul>
+      {Array.isArray(rubric.strengths) && rubric.strengths.length > 0 && <p><strong>Strengths</strong> {rubric.strengths.join(' ')}</p>}
+      {Array.isArray(rubric.weaknesses) && rubric.weaknesses.length > 0 && <p><strong>Areas to improve</strong> {rubric.weaknesses.join(' ')}</p>}
+    </details> : q.evaluationFeedback && <p>{q.evaluationFeedback}</p>}
+    {star && <div>
+      <p>{['situation', 'task', 'action', 'result'].map(part => <span style={{ marginRight: 6 }} key={part}
+        className={`badge ${star[part] ? 'badge-success' : 'badge-primary'}`}>{part} {star[part] ? '✓' : 'missing'}</span>)}</p>
+      <p>{star.suggestion}</p>
+    </div>}
+    {speech && <div>
+      <h3>Speaking pace and filler words</h3>
+      <p>{speech.fillerCount ?? '—'} filler words {speech.fillerRate != null && `(${speech.fillerRate} per minute)`}</p>
+      <p>{speech.wordsPerMinute == null ? 'Speaking pace unavailable' : `${speech.wordsPerMinute} words per minute`}
+        {speech.paceBand && ` · ${{ slow: 'Below target', ideal: 'In target range', fast: 'Above target' }[speech.paceBand]} (110–160 words per minute)`}</p>
+      {speech.longPauses != null && <p>{speech.longPauses} gaps over 2 seconds between speech recognition events</p>}
+    </div>}
+  </section>;
 }

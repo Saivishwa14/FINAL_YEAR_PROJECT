@@ -1,42 +1,43 @@
 import React, { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
-import { Mail, Lock, LogIn, AlertCircle } from 'lucide-react';
+import { useLocation, useNavigate, Link } from 'react-router-dom';
+import { LogIn, AlertCircle } from 'lucide-react';
+import { apiFetch } from '../api/client';
 
-const API_BASE = 'http://localhost:8080/api';
-
-export default function Login({ onLogin }) {
+export default function Login({ onLogin, sessionNotice }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const returnTo = useLocation().state?.returnTo;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    setLoading(true);
+    if (!username.trim() || !password) {
+      setError('Please enter your username/email and password.');
+      return;
+    }
 
+    setLoading(true);
     try {
-      const response = await fetch(`${API_BASE}/auth/login`, {
+      const data = await apiFetch('/auth/login', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password })
+        skipAuthRedirect: true,
+        body: JSON.stringify({ username: username.trim(), password })
       });
 
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Authentication failed');
-      }
-
-      onLogin(data, data.token);
-      navigate('/');
+      onLogin(data.token, data);
+      const evaluationPath = typeof returnTo === 'string' && /^\/(?:scores|feedback\/\d+|interview\/\d+)$/.test(returnTo);
+      navigate(evaluationPath && data.targetCompany && data.targetRole ? returnTo : '/select-company', { replace: true });
     } catch (err) {
-      setError(err.message);
+      setError(err.message || 'Authentication failed');
     } finally {
       setLoading(false);
     }
   };
+
+  const displayError = error || sessionNotice;
 
   return (
     <div style={{
@@ -53,7 +54,7 @@ export default function Login({ onLogin }) {
           </p>
         </div>
 
-        {error && (
+        {displayError && (
           <div style={{
             background: 'rgba(239, 68, 68, 0.1)',
             border: '1px solid rgba(239, 68, 68, 0.3)',
@@ -67,20 +68,20 @@ export default function Login({ onLogin }) {
             marginBottom: '16px'
           }}>
             <AlertCircle size={16} />
-            <span>{error}</span>
+            <span>{displayError}</span>
           </div>
         )}
 
         <form onSubmit={handleSubmit}>
           <div className="form-group">
-            <label htmlFor="username">Username</label>
+            <label htmlFor="username">Username or Email</label>
             <div style={{ position: 'relative' }}>
               <input
                 id="username"
                 type="text"
                 className="form-control"
                 style={{ width: '100%', boxSizing: 'border-box' }}
-                placeholder="Enter your username"
+                placeholder="Enter your username or email"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 required

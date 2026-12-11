@@ -18,6 +18,7 @@ public class Interview {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private User user;
 
     @Column(nullable = false)
@@ -25,6 +26,22 @@ public class Interview {
 
     @Column
     private String subject; // e.g., "Java Developer", "General HR"
+
+    private Double runningScore;
+    private String language;
+    private String studyTag;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(unique = true, length = 64)
+    private String shareDigest;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private java.time.Instant shareExpiresAt;
+
+    @Column(length = 2000)
+    private String deliveryJson;
+
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(length = 80)
+    private String surveyJson;
 
     @Column(nullable = false)
     private String status; // STARTED, COMPLETED
@@ -44,7 +61,6 @@ public class Interview {
     @Column(name = "technical_score")
     private Double technicalScore;
 
-    @Lob
     @Column(name = "feedback", columnDefinition = "TEXT")
     private String feedback;
 

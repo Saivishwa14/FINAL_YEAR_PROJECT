@@ -5,5 +5,5 @@ numpy>=1.20.0
 # but can be omitted or installed on-demand based on target environment constraints:
 opencv-python>=4.5.0
 mediapipe>=0.10.0
-# scikit-learn>=1.0.0
+scikit-learn>=1.5
 

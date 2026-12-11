@@ -18,16 +18,15 @@ public class Resume {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private User user;
 
     @Column(name = "file_name", nullable = false)
     private String fileName;
 
-    @Lob
     @Column(name = "extracted_text", columnDefinition = "TEXT")
     private String extractedText;
 
-    @Lob
     @Column(name = "analysis_results", columnDefinition = "TEXT")
     private String analysisResults; // Store JSON analysis results
 

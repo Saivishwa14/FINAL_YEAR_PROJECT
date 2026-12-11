@@ -26,6 +26,7 @@ public class User implements UserDetails {
     private String username;
 
     @Column(nullable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private String password;
 
     @Column(unique = true, nullable = false)
@@ -39,6 +40,9 @@ public class User implements UserDetails {
 
     @Column(name = "target_role")
     private String targetRole;
+
+    private Boolean storeRecordings;
+    private java.time.Instant mediaConsentAt;
 
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
